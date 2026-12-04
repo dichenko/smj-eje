@@ -12,7 +12,7 @@
 </section>
 <section class="card table-scroll">
 <table>
-  <thead><tr><th>Дата запроса</th><th>Дата отправки</th><th>Преподаватель</th><th>Город</th><th>Модуль</th><th>Координатор</th><th>Видео</th><th>Отчет</th>{% if is_admin %}<th>Действия</th>{% endif %}</tr></thead>
+  <thead><tr><th>Дата запроса</th><th>Дата отправки</th><th>Преподаватель</th><th>Город</th><th>Модуль</th><th>Координатор</th><th>Видео</th><th>Оценка</th><th>Отчет</th>{% if is_admin %}<th>Действия</th>{% endif %}</tr></thead>
   <tbody>{% for video in videos %}
   <tr{% if video.video_url|trim and video.positive_notes|trim and video.growth_notes|trim %} class="video-completed"{% endif %}>
     <td class="nowrap">{{ video.request_date[8:10] }}.{{ video.request_date[5:7] }}.{{ video.request_date[:4] }}</td>
@@ -20,9 +20,10 @@
     <td><strong>{{ video.teacher }}</strong>{{ telegram_icon(video.teacher_telegram_username) }}</td><td>{{ video.city }}</td><td><span class="badge {{ video.module.lower() }}">{{ video.module }}</span></td>
     <td>{{ video.coordinator_name or '—' }}{{ telegram_icon(video.coordinator_telegram_username) }}</td>
     <td>{% if video.video_url %}<a href="{{ video.video_url }}" target="_blank" rel="noopener noreferrer">Открыть</a>{% else %}—{% endif %}</td>
+    <td>{% if video.rating is not none %}<strong>{{ video.rating }}</strong>{% else %}<span class="muted">—</span>{% endif %}</td>
     <td><a href="{{ url_for('video_excel_report', video_id=video.id) }}">Скачать Excel</a></td>
     {% if is_admin %}<td><div class="video-actions"><a class="quiet" href="{{ url_for('video_edit', video_id=video.id) }}">Изменить</a><a class="quiet danger" href="{{ url_for('video_delete', video_id=video.id, city=city_filter, teacher=teacher_filter, status=status_filter or none) }}">Удалить</a></div></td>{% endif %}
-  </tr>{% else %}<tr><td class="empty" colspan="{{ 9 if is_admin else 8 }}">{% if city_filter or teacher_filter or status_filter %}По выбранным фильтрам видео не найдены.{% else %}Видео пока не добавлены.{% endif %}</td></tr>{% endfor %}</tbody>
+  </tr>{% else %}<tr><td class="empty" colspan="{{ 10 if is_admin else 9 }}">{% if city_filter or teacher_filter or status_filter %}По выбранным фильтрам видео не найдены.{% else %}Видео пока не добавлены.{% endif %}</td></tr>{% endfor %}</tbody>
 </table>
 </section>
 {% endblock %}

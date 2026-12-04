@@ -64,6 +64,11 @@ def create_app(settings=None, *, config=None):
             return "занятий"
         return "занятие" if number % 10 == 1 else "занятия" if number % 10 in {2, 3, 4} else "занятий"
 
+    @app.template_filter("teacher_rating")
+    def teacher_rating(value):
+        """Average rating with one decimal place; NA when there is nothing to average."""
+        return "NA" if value is None else f"{float(value):.1f}"
+
     @app.template_filter("week_band")
     def week_band(value):
         lesson_day = date.fromisoformat(value)
@@ -249,6 +254,11 @@ def create_app(settings=None, *, config=None):
                                                        "telegram_username": telegram_names.get(key, "")})
                 teacher["modules"].add(row["module"])
                 teacher["video_count"] += row["video_count"]
+            # Teacher rating is always derived: AVG ignores unrated (NULL) videos.
+            ratings = {(row["city"], row["teacher"]): row["rating"] for row in db.execute(
+                "SELECT city,teacher,AVG(rating) AS rating FROM videos GROUP BY city,teacher")}
+            for key, teacher in teacher_map.items():
+                teacher["rating"] = ratings.get(key)
         teachers = sorted(teacher_map.values(), key=lambda row: (row["city"].casefold(),
                                                                   row["teacher"].casefold()))
         module_order = {name: index for index, name in enumerate(MODULES)}
@@ -279,6 +289,8 @@ def create_app(settings=None, *, config=None):
                 ORDER BY v.request_date DESC,v.id DESC""", [values["city"], values["teacher"]])]
         if not lessons and not videos:
             abort(404)
+        rated = [row["rating"] for row in videos if row["rating"] is not None]
+        values["rating"] = sum(rated) / len(rated) if rated else None
         values["telegram_username"] = current["telegram_username"] if current else ""
         values["telegram_input"] = values["telegram_username"]
         module_order = {name: index for index, name in enumerate(MODULES)}
@@ -429,7 +441,7 @@ def create_app(settings=None, *, config=None):
     def video_form_values(existing_video=None):
         values = {key: request.form.get(key, "").strip() for key in
                   ("city", "teacher", "request_date", "sent_date", "module", "video_url",
-                   "positive_notes", "growth_notes", "coordinator_id")}
+                   "positive_notes", "growth_notes", "coordinator_id", "rating")}
         teacher_cities = video_teacher_cities()
         resolve_video_teacher(values, teacher_cities)
         if not values["city"] or len(values["city"]) > 200:
@@ -463,6 +475,12 @@ def create_app(settings=None, *, config=None):
                             ("growth_notes", "Поле «Зона роста»")):
             if len(values[key]) > 16000:
                 raise ValueError(f"{title} не должно превышать 16 000 символов.")
+        if values["rating"]:
+            if not re.fullmatch(r"[0-9]{1,2}", values["rating"]) or not 1 <= int(values["rating"]) <= 10:
+                raise ValueError("Оценка должна быть целым числом от 1 до 10.")
+            values["rating"] = int(values["rating"])
+        else:
+            values["rating"] = None
         try:
             values["coordinator_id"] = int(values["coordinator_id"]) if values["coordinator_id"] else None
         except ValueError as exception:
@@ -553,7 +571,8 @@ def create_app(settings=None, *, config=None):
     @app.route("/videos/new", methods=["GET", "POST"])
     def video_new():
         values = {key: "" for key in ("city", "teacher", "request_date", "sent_date", "module",
-                                      "video_url", "positive_notes", "growth_notes", "coordinator_id")}
+                                      "video_url", "positive_notes", "growth_notes", "coordinator_id",
+                                      "rating")}
         values["city"] = request.args.get("city", "").strip()[:200]
         values["teacher"] = request.args.get("teacher", "").strip()[:200]
         values["request_date"] = utc_now().astimezone(settings.timezone).date().isoformat()
@@ -569,11 +588,11 @@ def create_app(settings=None, *, config=None):
                     values["coordinator_id"] = match
                 with connection(settings.db_path) as db:
                     db.execute("""INSERT INTO videos(city,teacher,coordinator_id,request_date,sent_date,
-                        module,video_url,positive_notes,growth_notes,created_at,updated_at)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?)""", [values["city"], values["teacher"],
+                        module,video_url,positive_notes,growth_notes,rating,created_at,updated_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", [values["city"], values["teacher"],
                         values["coordinator_id"], values["request_date"], values["sent_date"] or None,
                         values["module"], values["video_url"], values["positive_notes"],
-                        values["growth_notes"], now, now])
+                        values["growth_notes"], values["rating"], now, now])
                 return redirect(url_for("videos"))
             except ValueError as exception:
                 error = str(exception)
@@ -586,11 +605,12 @@ def create_app(settings=None, *, config=None):
         if not current:
             abort(404)
         values = dict(current)
+        values["rating"] = "" if values.get("rating") is None else str(values["rating"])
         error = None
         if request.method == "POST":
             values.update({key: request.form.get(key, "").strip() for key in
                            ("city", "teacher", "request_date", "sent_date", "module", "video_url",
-                            "positive_notes", "growth_notes", "coordinator_id")})
+                            "positive_notes", "growth_notes", "coordinator_id", "rating")})
             try:
                 values = video_form_values(current)
                 now = utc_now().isoformat()
@@ -599,10 +619,10 @@ def create_app(settings=None, *, config=None):
                     values["coordinator_id"] = match
                 with connection(settings.db_path) as db:
                     db.execute("""UPDATE videos SET city=?,teacher=?,coordinator_id=?,request_date=?,
-                        sent_date=?,module=?,video_url=?,positive_notes=?,growth_notes=?,updated_at=? WHERE id=?""",
+                        sent_date=?,module=?,video_url=?,positive_notes=?,growth_notes=?,rating=?,updated_at=? WHERE id=?""",
                         [values["city"], values["teacher"], values["coordinator_id"], values["request_date"],
                          values["sent_date"] or None, values["module"], values["video_url"],
-                         values["positive_notes"], values["growth_notes"], now, video_id])
+                         values["positive_notes"], values["growth_notes"], values["rating"], now, video_id])
                 return redirect(url_for("videos"))
             except ValueError as exception:
                 error = str(exception)

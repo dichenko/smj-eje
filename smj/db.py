@@ -79,6 +79,7 @@ def initialize(path):
                 video_url TEXT NOT NULL DEFAULT '',
                 positive_notes TEXT NOT NULL DEFAULT '',
                 growth_notes TEXT NOT NULL DEFAULT '',
+                rating INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 10),
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -88,6 +89,11 @@ def initialize(path):
         coordinator_columns = {row["name"] for row in db.execute("PRAGMA table_info(coordinators)")}
         if "telegram_username" not in coordinator_columns:
             db.execute("ALTER TABLE coordinators ADD COLUMN telegram_username TEXT NOT NULL DEFAULT ''")
+        # Video ratings (1-10, NULL = not rated) were added after the first deployments.
+        video_columns = {row["name"] for row in db.execute("PRAGMA table_info(videos)")}
+        if "rating" not in video_columns:
+            db.execute("ALTER TABLE videos ADD COLUMN rating INTEGER "
+                       "CHECK (rating IS NULL OR rating BETWEEN 1 AND 10)")
 
 
 def upsert_coordinators(db, rows):

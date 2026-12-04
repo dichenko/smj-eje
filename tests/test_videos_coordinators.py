@@ -632,3 +632,67 @@ def test_video_rejects_non_web_links(settings, lesson, url):
     assert response.status_code == 400
     with connection(settings.db_path) as db:
         assert db.execute("SELECT COUNT(*) FROM videos").fetchone()[0] == 0
+
+
+def _post_video(client, lesson, **extra):
+    data = {"csrf_token": csrf(client), "city": lesson.city, "teacher": lesson.teacher,
+            "request_date": "2026-10-05", "module": lesson.module}
+    data.update(extra)
+    return client.post("/videos/new", base_url="https://localhost", data=data)
+
+
+def _tutor_rating_cell(client):
+    page = BeautifulSoup(client.get("/tutors", base_url="https://localhost").data, "html.parser")
+    return page.select_one("tr[data-tutor-row] td[data-rating]").get_text(strip=True)
+
+
+def test_teacher_rating_is_na_without_videos_or_ratings(settings, lesson):
+    run(settings, [lesson])
+    client = create_app(settings).test_client()
+    login(client, settings.password)
+    assert _tutor_rating_cell(client) == "NA"
+    assert _post_video(client, lesson).status_code == 302  # video without a rating
+    assert _tutor_rating_cell(client) == "NA"
+    with connection(settings.db_path) as db:
+        assert db.execute("SELECT rating FROM videos").fetchone()[0] is None
+
+
+def test_teacher_rating_is_average_of_rated_videos_with_one_decimal(settings, lesson):
+    run(settings, [lesson])
+    client = create_app(settings).test_client()
+    login(client, settings.password)
+    for rating in ("8", "9", "9", ""):  # the unrated video must be ignored
+        assert _post_video(client, lesson, rating=rating).status_code == 302
+    assert _tutor_rating_cell(client) == "8.7"  # (8 + 9 + 9) / 3 = 8.666...
+    profile = client.get("/tutors/profile?city=Москва&teacher=Учитель 1", base_url="https://localhost")
+    assert "8.7" in BeautifulSoup(profile.data, "html.parser").select_one(".tutor-profile-grid").get_text()
+    # Editing a rating changes the average immediately.
+    edit = client.post("/videos/1/edit", base_url="https://localhost", data={
+        "csrf_token": csrf(client), "city": lesson.city, "teacher": lesson.teacher,
+        "request_date": "2026-10-05", "module": lesson.module, "rating": "10"})
+    assert edit.status_code == 302
+    assert _tutor_rating_cell(client) == "9.3"  # (10 + 9 + 9) / 3
+    listing = BeautifulSoup(client.get("/videos", base_url="https://localhost").data, "html.parser")
+    assert "Оценка" in [th.get_text(strip=True) for th in listing.select("thead th")]
+
+
+@pytest.mark.parametrize("rating", ["0", "11", "-1", "5.5", "abc", "100"])
+def test_video_rating_rejects_invalid_values(settings, lesson, rating):
+    run(settings, [lesson])
+    client = create_app(settings).test_client()
+    login(client, settings.password)
+    assert _post_video(client, lesson, rating=rating).status_code == 400
+    with connection(settings.db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM videos").fetchone()[0] == 0
+
+
+def test_existing_database_gets_rating_column(tmp_path):
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE videos (id INTEGER PRIMARY KEY, city TEXT NOT NULL, teacher TEXT NOT NULL,
+            coordinator_id INTEGER, request_date TEXT NOT NULL, sent_date TEXT, module TEXT NOT NULL,
+            video_url TEXT NOT NULL DEFAULT '', positive_notes TEXT NOT NULL DEFAULT '',
+            growth_notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+    initialize(path)
+    with connection(path) as db:
+        assert "rating" in {row["name"] for row in db.execute("PRAGMA table_info(videos)")}
