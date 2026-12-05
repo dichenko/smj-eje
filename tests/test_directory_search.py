@@ -101,13 +101,12 @@ assert.equal(noResults.hidden, true);
 
 def test_tutor_search_matches_city_name_and_combined_prefixes_in_one_field():
     run_script("""
-const input = element(), count = element(), noResults = element();
+const input = element('мин'), count = element(), noResults = element();
 const rows = [['Москва', 'Кирилл Шишканов'], ['Минск', 'Кирилл Шишканов'],
   ['Минск', 'Анна Иванова'], ['Ёлкино', 'Фёдор Семёнов']]
   .map(([city, name]) => ({dataset: {city, name}, hidden: false}));
 const table = {querySelectorAll: () => rows, querySelector: () => noResults};
 run({'#tutor-search': input, '#tutors-table': table, '#tutor-count': count});
-input.value = 'мин'; input.fire('input');
 assert.deepEqual(rows.map(row => row.hidden), [true, false, false, true]);
 assert.equal(count.textContent, 2);
 input.value = 'шиш'; input.fire('input');

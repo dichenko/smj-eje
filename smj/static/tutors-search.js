@@ -8,7 +8,7 @@
   const noResults = table.querySelector("[data-no-search-results]");
   const normalize = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("ru");
 
-  input.addEventListener("input", () => {
+  const filterRows = () => {
     const terms = normalize(input.value.trim()).split(/\s+/).filter(Boolean);
     let visibleCount = 0;
 
@@ -21,5 +21,7 @@
 
     if (count) count.textContent = visibleCount;
     if (noResults) noResults.hidden = visibleCount !== 0 || rows.length === 0;
-  });
+  };
+  input.addEventListener("input", filterRows);
+  if (input.value) filterRows();
 })();

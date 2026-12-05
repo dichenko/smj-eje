@@ -646,6 +646,34 @@ def _tutor_rating_cell(client):
     return page.select_one("tr[data-tutor-row] td[data-rating]").get_text(strip=True)
 
 
+def test_teacher_sort_composes_with_course_filter(settings, lesson):
+    anna = replace(lesson, city="Ярославль", teacher="Анна", module="Kids")
+    boris = replace(lesson, city="Самара", teacher="Борис", module="Kids", stable_id="2")
+    vera = replace(lesson, city="Минск", teacher="Вера", module="Kids", stable_id="3")
+    galina = replace(lesson, city="Казань", teacher="Галина", module="Matata", stable_id="4")
+    run(settings, [anna, boris, vera, galina])
+    client = create_app(settings).test_client()
+    login(client, settings.password)
+    for teacher, rating in ((anna, "10"), (vera, "2"), (galina, "9")):
+        assert _post_video(client, teacher, rating=rating).status_code == 302
+
+    for sort, expected in {
+        "teacher_asc": ["Анна", "Борис", "Вера"],
+        "teacher_desc": ["Вера", "Борис", "Анна"],
+        "rating_asc": ["Вера", "Анна", "Борис"],
+        "rating_desc": ["Анна", "Вера", "Борис"],
+    }.items():
+        response = client.get("/tutors", base_url="https://localhost",
+                              query_string={"module": "Kids", "sort": sort, "q": "ан"})
+        page = BeautifulSoup(response.data, "html.parser")
+        assert [row["data-name"] for row in page.select("[data-tutor-row]")] == expected
+        assert page.select_one('select[name="module"] option[selected]')["value"] == "Kids"
+        assert page.select_one('select[name="sort"] option[selected]')["value"] == sort
+        assert page.select_one("#tutor-search")["value"] == "ан"
+
+    assert client.get("/tutors?sort=unknown", base_url="https://localhost").status_code == 400
+
+
 def test_teacher_rating_is_na_without_videos_or_ratings(settings, lesson):
     run(settings, [lesson])
     client = create_app(settings).test_client()

@@ -234,6 +234,17 @@ def create_app(settings=None, *, config=None):
         course_filter = request.args.get("module", "").strip()
         if course_filter and course_filter not in MODULES:
             abort(400, "Unknown course")
+        sort_options = {
+            "city": "Город (А–Я)",
+            "teacher_asc": "Преподаватель (А–Я)",
+            "teacher_desc": "Преподаватель (Я–А)",
+            "rating_desc": "Оценка (от высокой к низкой)",
+            "rating_asc": "Оценка (от низкой к высокой)",
+        }
+        sort = request.args.get("sort", "city")
+        if sort not in sort_options:
+            abort(400, "Unknown sort order")
+        search = request.args.get("q", "").strip()[:200]
         with connection(settings.db_path) as db:
             teacher_map = {}
             telegram_names = {(row["city"], row["teacher"]): row["telegram_username"]
@@ -266,8 +277,15 @@ def create_app(settings=None, *, config=None):
             teacher["modules"] = sorted(teacher["modules"], key=lambda name: module_order.get(name, 99))
         if course_filter:
             teachers = [teacher for teacher in teachers if course_filter in teacher["modules"]]
+        if sort in {"teacher_asc", "teacher_desc"}:
+            teachers.sort(key=lambda row: row["teacher"].casefold().replace("ё", "е"),
+                          reverse=sort == "teacher_desc")
+        elif sort in {"rating_asc", "rating_desc"}:
+            direction = -1 if sort == "rating_desc" else 1
+            teachers.sort(key=lambda row: (row["rating"] is None, direction * (row["rating"] or 0)))
         return render_template("tutors.html", title="Преподаватели", teachers=teachers,
-                               modules=MODULES, course_filter=course_filter)
+                               modules=MODULES, course_filter=course_filter,
+                               sort=sort, sort_options=sort_options, search=search)
 
     @app.route("/tutors/profile", methods=["GET", "POST"])
     def tutor_profile():
