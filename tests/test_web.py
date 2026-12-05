@@ -1,5 +1,6 @@
 from dataclasses import replace
 import re
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -56,7 +57,9 @@ def test_login_logout_csrf_and_cookie_security(app, settings):
     assert client.get("/api/lessons", base_url="https://localhost").status_code == 401
 
 
-def test_memory_rate_limit_is_shared_within_app_and_resets_on_restart(settings):
+def test_memory_rate_limit_is_shared_within_app_and_resets_on_restart(settings, monkeypatch):
+    # Keep all attempts in the same window, regardless of when the test runs.
+    monkeypatch.setattr(time, "time", lambda: 1_800_000_030.0)
     app = create_app(settings)
     client = app.test_client()
     for attempt in range(10):
